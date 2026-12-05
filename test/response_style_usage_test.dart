@@ -11,7 +11,6 @@ import 'package:calcai_app/services/auth_service.dart';
 import 'package:calcai_app/services/ble_service.dart';
 import 'package:calcai_app/services/cloud_service.dart';
 import 'package:calcai_app/theme/app_theme.dart';
-import 'package:calcai_app/widgets/response_style_usage_dots.dart';
 import 'package:calcai_app/widgets/fast_mode_card.dart';
 import 'package:calcai_app/widgets/glass_card.dart';
 import 'support/fake_auth_service.dart';
@@ -116,7 +115,7 @@ Future<void> main() async {
     (name: 'small', size: const Size(320, 780), textScale: 1.0),
     (name: 'small-large-text', size: const Size(320, 900), textScale: 1.7),
   ]) {
-    testWidgets('response style titles and usage dots: ${variant.name}', (
+    testWidgets('response style titles and gradients: ${variant.name}', (
       tester,
     ) async {
       tester.view.physicalSize = variant.size;
@@ -178,7 +177,6 @@ Future<void> main() async {
       expect(find.text('Answers with short work'), findsNothing);
       expect(find.text('Full step-by-step work'), findsNothing);
       expect(find.text('Tell the AI how you want answers'), findsNothing);
-      expect(find.byType(ResponseStyleUsageDots), findsNWidgets(5));
       expect(find.text('Answers only'), findsOneWidget);
       expect(find.text('Brief explanation'), findsNWidgets(2));
       expect(find.text('Detailed explanation'), findsOneWidget);
@@ -202,12 +200,7 @@ Future<void> main() async {
               .toSet();
       expect(presetColors, hasLength(3));
       expect(presetColors, isNot(contains(null)));
-      expect(
-        find.bySemanticsLabel(
-          RegExp('Relative AI usage 2 of 3; actual usage varies'),
-        ),
-        findsWidgets,
-      );
+      expect(find.bySemanticsLabel(RegExp('Relative AI usage')), findsNothing);
       expect(
         find.ancestor(
           of: find.text('Brief explanation').last,

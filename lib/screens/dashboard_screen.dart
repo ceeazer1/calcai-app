@@ -20,7 +20,6 @@ import '../utils/safe_image.dart';
 import '../widgets/calc_photo.dart';
 import '../widgets/qa_line.dart';
 import '../models/initial_release_ai.dart';
-import '../widgets/response_style_usage_dots.dart';
 
 /// What the backend falls back to when a device has no model set
 /// (`OPENAI_MODEL` in edge-worker/wrangler.toml).
@@ -486,7 +485,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           presets: _styles,
           current: current,
           expanded: _styleExpanded,
-          showUsage: true,
+          useStyleGradients: true,
           onToggle: () {
             setState(() => _styleExpanded = !_styleExpanded);
           },
@@ -529,8 +528,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
-  /// "Add your own" — the last entry in the response-style list. Opens the
-  /// full-screen editor. Its usage depends on the instructions supplied.
+  /// Opens the full-screen custom instructions editor.
   Widget _addYourOwnOption(String saved) {
     final text = saved.trim();
     final hasText = text.isNotEmpty;
@@ -545,22 +543,16 @@ class _DashboardScreenState extends State<DashboardScreen>
         },
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  hasText ? 'Your own instructions' : 'Add your own',
-                  style: GoogleFonts.inter(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              hasText ? 'Your own instructions' : 'Add your own',
+              style: GoogleFonts.inter(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: AppColors.textPrimary,
               ),
-              const SizedBox(width: 12),
-              const ResponseStyleUsageDots(style: null),
-              const SizedBox(width: 32),
-            ],
+            ),
           ),
         ),
       ),
@@ -577,7 +569,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     required VoidCallback onToggle,
     required ValueChanged<String> onSelect,
     Widget? extraOption,
-    bool showUsage = false,
+    bool useStyleGradients = false,
   }) {
     return GlassCard(
       padding: EdgeInsets.zero,
@@ -620,11 +612,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                         ],
                       ),
                     ),
-                    if (showUsage) ...[
-                      const SizedBox(width: 12),
-                      ResponseStyleUsageDots(style: current),
-                      const SizedBox(width: 10),
-                    ] else ...[
+                    if (!useStyleGradients) ...[
                       _thinkingIcon(current),
                       const SizedBox(width: 10),
                     ],
@@ -657,8 +645,12 @@ class _DashboardScreenState extends State<DashboardScreen>
                         color: AppColors.glassBorder,
                       ),
                       ...presets.map(
-                        (s) =>
-                            _option(s, current, onSelect, showUsage: showUsage),
+                        (s) => _option(
+                          s,
+                          current,
+                          onSelect,
+                          useStyleGradients: useStyleGradients,
+                        ),
                       ),
                       if (extraOption != null) ...[
                         Container(
@@ -683,7 +675,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     (String, String) preset,
     String current,
     ValueChanged<String> onSelect, {
-    bool showUsage = false,
+    required bool useStyleGradients,
   }) {
     final (id, title) = preset;
     final selected = id == current;
@@ -697,7 +689,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           color: Colors.transparent,
           child: Ink(
             decoration: BoxDecoration(
-              gradient: showUsage ? _styleGradient(id) : null,
+              gradient: useStyleGradients ? _styleGradient(id) : null,
               borderRadius: radius,
             ),
             child: InkWell(
@@ -723,11 +715,10 @@ class _DashboardScreenState extends State<DashboardScreen>
                         ),
                       ),
                     ),
-                    if (showUsage)
-                      ResponseStyleUsageDots(style: id)
-                    else
+                    if (!useStyleGradients) ...[
                       _thinkingIcon(id),
-                    const SizedBox(width: 10),
+                      const SizedBox(width: 10),
+                    ],
                     if (selected)
                       const Icon(
                         Icons.check_circle_rounded,

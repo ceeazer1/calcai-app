@@ -1374,6 +1374,9 @@ class BleService extends ChangeNotifier {
     try {
       final signedPairing =
           cmd['cmd'] == 'pairapprove' || cmd['cmd'] == 'paircomplete';
+      // Acknowledged negotiation lets iOS complete link encryption or report
+      // failure before we try to read the protected reply.
+      final negotiatingPairing = cmd['cmd'] == 'capabilities';
       final bytes = utf8.encode(jsonEncode(cmd));
       // Signed offers are larger than one ATT packet. Reliable long writes
       // deliver one complete JSON command, never partial unauthenticated data.
@@ -1386,7 +1389,9 @@ class BleService extends ChangeNotifier {
       await characteristic.write(
         bytes,
         withoutResponse:
-            !signedPairing && characteristic.properties.writeWithoutResponse,
+            !signedPairing &&
+            !negotiatingPairing &&
+            characteristic.properties.writeWithoutResponse,
         allowLongWrite: signedPairing,
       );
       for (var attempt = 0; attempt < 4; attempt++) {
@@ -1464,7 +1469,8 @@ class BleService extends ChangeNotifier {
         );
       }
       throw const PairingV2Exception(
-        'Could not read pairing support. Reconnect and try again.',
+        'Bluetooth pairing didn’t finish. Leave Bluetooth open on your calculator, '
+        'tap Scan, and choose Pair if your phone asks.',
         restartRequired: true,
       );
     }

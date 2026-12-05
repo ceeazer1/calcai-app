@@ -18,7 +18,7 @@ import 'wifi_setup_screen.dart';
 ///
 /// The scan runs here rather than on a page of its own: pushing a second
 /// screen to show a spinner made the user watch two layouts to do one thing.
-enum _Phase { idle, checkingBluetooth, scanning, connecting, connected }
+enum _Phase { idle, checkingBluetooth, scanning, connecting, pairing }
 
 class LinkDeviceScreen extends StatefulWidget {
   const LinkDeviceScreen({super.key});
@@ -76,7 +76,7 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
 
     if (_phase == _Phase.connecting &&
         ble.connectionState == DeviceConnectionState.ready) {
-      setState(() => _phase = _Phase.connected);
+      setState(() => _phase = _Phase.pairing);
       _afterConnect();
     }
   }
@@ -96,6 +96,16 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
         ble.connectionGeneration == generation &&
         ble.connectionState.isConnected;
 
+    Future<void> retryWithMessage(String message) async {
+      // Leave the calculator's portal running so it can advertise again.
+      if (currentLink()) await ble.disconnect();
+      if (!sameSession()) return;
+      setState(() {
+        _phase = _Phase.idle;
+        _error = message;
+      });
+    }
+
     bool requireLink() {
       if (currentLink()) return true;
       if (sameSession()) {
@@ -112,12 +122,7 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
     try {
       pairingVersion = await ble.negotiatePairing();
     } on PairingV2Exception catch (error) {
-      if (requireLink()) {
-        setState(() {
-          _phase = _Phase.idle;
-          _error = error.message;
-        });
-      }
+      await retryWithMessage(error.message);
       return;
     }
     if (!requireLink()) return;
@@ -130,14 +135,13 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
     // that was already fine, so separate them.
     if (paired == null) {
       final err = ble.lastCommandError;
-      setState(() {
-        _phase = _Phase.idle;
-        _error = err == null
+      await retryWithMessage(
+        err == null
             ? 'This calculator needs a firmware update before it can pair.'
             : "Lost the connection before pairing could start. If you've just "
                   'updated the calculator, forget it in iPhone Settings > '
-                  'Bluetooth, then scan again.';
-      });
+                  'Bluetooth, then scan again.',
+      );
       return;
     }
 
@@ -394,6 +398,10 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
       });
       return;
     }
+    // Some failed discovery or ownership checks leave the transport connected.
+    // The calculator can only be found again after that connection is released.
+    if (ble.connectedDevice != null) await ble.disconnect();
+    if (!mounted) return;
     // Accept discovery results only after Bluetooth checks have finished.
     // The listener may advance setup before the scan window closes.
     setState(() => _phase = _Phase.scanning);
@@ -415,8 +423,8 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
         return 'Looking for your calculator';
       case _Phase.connecting:
         return 'Connecting';
-      case _Phase.connected:
-        return 'Connected';
+      case _Phase.pairing:
+        return 'Waiting for Bluetooth pairing';
       case _Phase.idle:
         return '';
     }
@@ -465,20 +473,14 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
                       Expanded(
                         child: Center(
                           child: busy
-                              ? ScanningAnimation(
-                                  isScanning: _phase != _Phase.connected,
+                              ? const ScanningAnimation(
+                                  isScanning: true,
                                   size: 240,
-                                  color: _phase == _Phase.connected
-                                      ? AppColors.accentBlue
-                                      : AppColors.electricBlue,
+                                  color: AppColors.electricBlue,
                                   child: Icon(
-                                    _phase == _Phase.connected
-                                        ? Icons.check_rounded
-                                        : Icons.bluetooth_searching_rounded,
+                                    Icons.bluetooth_searching_rounded,
                                     size: 40,
-                                    color: _phase == _Phase.connected
-                                        ? AppColors.accentBlue
-                                        : AppColors.electricBlue,
+                                    color: AppColors.electricBlue,
                                   ),
                                 )
                               : Column(

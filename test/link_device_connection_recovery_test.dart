@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:calcai_app/models/calcai_device.dart';
+import 'package:calcai_app/models/pairing_v2.dart';
 import 'package:calcai_app/screens/link_device_screen.dart';
 import 'package:calcai_app/screens/pair_device_screen.dart';
 import 'package:calcai_app/screens/wifi_setup_screen.dart';
@@ -88,7 +89,89 @@ class _ScanBle extends SetupTestAppBle {
   }
 }
 
+class _PairingPromptBle extends SetupTestAppBle {
+  _PairingPromptBle() : super(delay: Duration.zero);
+
+  final releaseLink = Completer<void>();
+  int pairingRequests = 0;
+  int disconnects = 0;
+
+  @override
+  Future<void> startScan({
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    // The same open calculator portal stops advertising while connected.
+    if (!connectionState.isConnected) await super.startScan(timeout: timeout);
+  }
+
+  @override
+  Future<int> negotiatePairing() async {
+    if (++pairingRequests == 1) {
+      throw const PairingV2Exception(
+        'Bluetooth pairing didn’t finish. Leave Bluetooth open on your calculator, '
+        'tap Scan, and choose Pair if your phone asks.',
+      );
+    }
+    return 1;
+  }
+
+  @override
+  Future<void> disconnect() async {
+    disconnects++;
+    await releaseLink.future;
+    await super.disconnect();
+  }
+}
+
 void main() {
+  testWidgets('canceling Apple pairing lets Scan reuse the same open portal', (
+    tester,
+  ) async {
+    final auth = SetupTestAppAuth();
+    await auth.init();
+    final cloud = SetupTestAppCloud();
+    final ble = _PairingPromptBle();
+    addTearDown(auth.dispose);
+    addTearDown(cloud.dispose);
+    addTearDown(ble.dispose);
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthService>.value(value: auth),
+          ChangeNotifierProvider<CloudService>.value(value: cloud),
+          ChangeNotifierProvider<BleService>.value(value: ble),
+        ],
+        child: const MaterialApp(home: LinkDeviceScreen()),
+      ),
+    );
+
+    final scan = find.widgetWithText(ElevatedButton, 'Scan');
+    await tester.tap(scan);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(ble.pairingRequests, 1);
+    expect(ble.disconnects, 1);
+    expect(ble.connectionState, DeviceConnectionState.ready);
+    expect(tester.widget<ElevatedButton>(scan).onPressed, isNull);
+    expect(find.byType(PairDeviceScreen), findsNothing);
+
+    ble.releaseLink.complete();
+    await tester.pump();
+    expect(ble.connectionState, DeviceConnectionState.disconnected);
+    expect(find.textContaining('Leave Bluetooth open'), findsOneWidget);
+    await tester.tap(scan);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.pumpAndSettle();
+    expect(ble.pairingRequests, 2);
+    expect(ble.disconnects, 1);
+    expect(find.text('Enter code'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'one discovery request per tap through Bluetooth and scan recovery',
     (tester) async {
