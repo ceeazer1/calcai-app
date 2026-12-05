@@ -12,6 +12,8 @@ import 'package:calcai_app/services/ble_service.dart';
 import 'package:calcai_app/services/cloud_service.dart';
 import 'package:calcai_app/theme/app_theme.dart';
 import 'package:calcai_app/widgets/response_style_usage_dots.dart';
+import 'package:calcai_app/widgets/fast_mode_card.dart';
+import 'package:calcai_app/widgets/glass_card.dart';
 import 'support/fake_auth_service.dart';
 import 'support/fake_cloud_service.dart';
 import 'support/setup_test_app.dart';
@@ -95,6 +97,9 @@ Future<void> main() async {
       await tester.tap(find.text('Thinking'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Balanced'));
+      expect(find.text('🧠🧠'), findsOneWidget);
+      expect(find.text('🧠🧠🧠'), findsOneWidget);
+      expect(find.byIcon(Icons.bolt_rounded), findsNWidgets(2));
       await tester.tap(find.text('Balanced'));
       await tester.pumpAndSettle();
       expect(cloud.preferenceEdits.last, {'effort': 'balanced'});
@@ -149,6 +154,18 @@ Future<void> main() async {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('AI Model'));
+      final modelRow = tester.getRect(
+        find
+            .ancestor(
+              of: find.text('AI Model'),
+              matching: find.byType(GlassCard),
+            )
+            .first,
+      );
+      final bolt = tester.getRect(find.byType(FastModeButton));
+      expect(bolt.left, greaterThan(modelRow.right));
+      expect(bolt.center.dy, closeTo(modelRow.center.dy, 1));
       await tester.ensureVisible(find.text('Response style'));
       await tester.tap(find.text('Response style'));
       await tester.pumpAndSettle();
@@ -165,6 +182,26 @@ Future<void> main() async {
       expect(find.text('Answers only'), findsOneWidget);
       expect(find.text('Brief explanation'), findsNWidgets(2));
       expect(find.text('Detailed explanation'), findsOneWidget);
+      final presetColors =
+          ['Answers only', 'Brief explanation', 'Detailed explanation']
+              .map(
+                (title) =>
+                    (tester
+                                .widget<Ink>(
+                                  find
+                                      .ancestor(
+                                        of: find.text(title).last,
+                                        matching: find.byType(Ink),
+                                      )
+                                      .first,
+                                )
+                                .decoration!
+                            as BoxDecoration)
+                        .gradient,
+              )
+              .toSet();
+      expect(presetColors, hasLength(3));
+      expect(presetColors, isNot(contains(null)));
       expect(
         find.bySemanticsLabel(
           RegExp('Relative AI usage 2 of 3; actual usage varies'),

@@ -334,6 +334,32 @@ void main() {
   });
 
   test(
+    'overlapping Home and History refreshes share the larger read',
+    () async {
+      final update = Completer<http.Response>();
+      final limits = <String?>[];
+      final cloud = _cloud((request) {
+        limits.add(request.url.queryParameters['limit']);
+        return limits.length == 1
+            ? Future.value(_answer('CACHED'))
+            : update.future;
+      });
+      addTearDown(cloud.dispose);
+      await cloud.getHistory('test-token', _mac, limit: 10);
+      final history = cloud.refreshHistory('test-token', _mac, limit: 200);
+      final home = cloud.refreshHistory('test-token', _mac, limit: 10);
+      expect(identical(history, home), isTrue);
+      expect(cloud.historyLoaded, isTrue);
+      expect(cloud.history.single['question'], 'CACHED');
+
+      update.complete(_answer('REFRESHED'));
+      await Future.wait([history, home]);
+      expect(limits, ['10', '200']);
+      expect(cloud.history.single['question'], 'REFRESHED');
+    },
+  );
+
+  test(
     'an older response cannot replace a newer answer or error state',
     () async {
       final old = Completer<http.Response>();

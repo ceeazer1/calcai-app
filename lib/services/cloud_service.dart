@@ -240,6 +240,10 @@ class CloudService extends ChangeNotifier {
   List<Map<String, dynamic>> get history => List.unmodifiable(_history);
   bool _historyLoading = false;
   bool get isHistoryLoading => _historyLoading;
+  bool _historyLoaded = false;
+  bool get historyLoaded => _historyLoaded;
+  ({String mac, int limit, Future<List<Map<String, dynamic>>> result})?
+  _historyRefresh;
   int _historyGeneration = 0;
   String? _historyMac;
   int _historyLimit = 0;
@@ -1354,6 +1358,7 @@ class CloudService extends ChangeNotifier {
       _historyMac = mac;
       _history = [];
       _historyLimit = 0;
+      _historyLoaded = false;
       _historyError = null;
     }
     // Home must not shrink the expanded History cache on the next refresh.
@@ -1386,6 +1391,7 @@ class CloudService extends ChangeNotifier {
           (_history.isEmpty ||
               jsonEncode(updated.first) != jsonEncode(_history.first));
       _history = updated;
+      _historyLoaded = true;
       _historyError = null;
       if (hasNewSolve) unawaited(refreshUsageAfterSolve(token));
 
@@ -1414,6 +1420,37 @@ class CloudService extends ChangeNotifier {
         notifyListeners();
       }
     }
+  }
+
+  /// Reuse an overlapping Home or History refresh that covers this device
+  /// and request size. The last successful list remains visible.
+  Future<List<Map<String, dynamic>>> refreshHistory(
+    String token,
+    String mac, {
+    int limit = 50,
+  }) {
+    if (_usageSession != token) bindUsageSession(token);
+    final requested = limit.clamp(1, 200);
+    final effective = _historyMac == mac && _historyLimit > requested
+        ? _historyLimit
+        : requested;
+    final pending = _historyRefresh;
+    if (pending != null && pending.mac == mac && pending.limit >= effective) {
+      return pending.result;
+    }
+    final session = _sessionGeneration;
+    late final Future<List<Map<String, dynamic>>> result;
+    result =
+        Future<List<Map<String, dynamic>>>.microtask(() {
+          if (_disposed || session != _sessionGeneration) return [];
+          return getHistory(token, mac, limit: effective);
+        }).whenComplete(() {
+          if (identical(_historyRefresh?.result, result)) {
+            _historyRefresh = null;
+          }
+        });
+    _historyRefresh = (mac: mac, limit: effective, result: result);
+    return result;
   }
 
   /// Permanently deletes all activity history for a device.
@@ -1452,6 +1489,8 @@ class CloudService extends ChangeNotifier {
 
       _historyGeneration++;
       _historyLoading = false;
+      _historyLoaded = true;
+      _historyRefresh = null;
       _historyError = null;
       _history = [];
       notifyListeners();
@@ -1520,14 +1559,36 @@ class CloudService extends ChangeNotifier {
 
   // ── Dashboard Aggregator ──────────────────────────────────────────
 
+  ({String mac, Future<void> result})? _dashboardRefresh;
+
   /// Loads the dashboard for [mac] by fetching model, usage, and device
   /// info in parallel. Sets [currentMac] so dependent widgets know which
   /// device is selected.
   ///
   /// Errors from individual calls are surfaced through [error]; partial
   /// successes still populate the corresponding state fields.
-  Future<void> loadDashboard(String token, String mac) async {
+  Future<void> loadDashboard(String token, String mac) {
     if (_usageSession != token) bindUsageSession(token);
+    final pending = _dashboardRefresh;
+    if (pending != null && pending.mac == mac) return pending.result;
+    final session = _sessionGeneration;
+    late final Future<void> result;
+    result =
+        Future<void>.microtask(() async {
+          if (_disposed || session != _sessionGeneration) return;
+          await _fetchDashboard(token, mac, session);
+        }).whenComplete(() {
+          if (identical(_dashboardRefresh?.result, result)) {
+            _dashboardRefresh = null;
+          }
+        });
+    _dashboardRefresh = (mac: mac, result: result);
+    return result;
+  }
+
+  Future<void> _fetchDashboard(String token, String mac, int session) async {
+    bool current() =>
+        !_disposed && session == _sessionGeneration && _currentMac == mac;
     _currentMac = mac;
     _clearError();
     _setLoading(true);
@@ -1539,7 +1600,7 @@ class CloudService extends ChangeNotifier {
         getModel(token, mac),
         getUsage(token, mac),
         getDeviceInfo(token, mac),
-        getHistory(token, mac, limit: 10),
+        refreshHistory(token, mac, limit: 10),
         getContext(token, mac),
         loadModelCatalog(token),
       ], eagerError: false);
@@ -1552,9 +1613,9 @@ class CloudService extends ChangeNotifier {
         'history=${(results[3] as List).length} items',
       );
     } catch (e) {
-      _setError('Dashboard load error: ${_friendlyError(e)}');
+      if (current()) _setError('Dashboard load error: ${_friendlyError(e)}');
     } finally {
-      _setLoading(false);
+      if (current()) _setLoading(false);
     }
   }
 
@@ -1918,6 +1979,9 @@ class CloudService extends ChangeNotifier {
     _historyClearGeneration++;
     _historyClearing = false;
     _historyLoading = false;
+    _historyLoaded = false;
+    _historyRefresh = null;
+    _dashboardRefresh = null;
     _historyMac = null;
     _historyLimit = 0;
     _history = [];

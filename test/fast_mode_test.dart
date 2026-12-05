@@ -14,45 +14,47 @@ void main() {
     }
     expect(fastModeProvider('gpt-6-made-up'), isNull);
   });
-  testWidgets('supported mode follows availability and exposes its cost', (
+  testWidgets('the bolt shows availability and confirms the funding terms', (
     tester,
   ) async {
     bool? picked;
-    Future<void> show(String model, bool key) => tester.pumpWidget(
+    Future<void> show(bool available) => tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.darkTheme,
         home: Scaffold(
-          body: FastModeCard(
-            model: model,
+          body: FastModeButton(
             enabled: false,
-            available: key,
-            costLabel: 'Uses more CalcAI allowance',
-            onChanged: (v) => picked = v,
+            available: available,
+            costLabel: available ? 'Uses more CalcAI allowance' : 'Unavailable',
+            onChanged: (value) => picked = value,
           ),
         ),
       ),
     );
-    await show('gpt-5.6-sol', false);
-    expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNull);
-    await show('gpt-5.6-sol', true);
+
+    await show(false);
+    await tester.tap(find.byTooltip('Fast mode'));
+    await tester.pumpAndSettle();
+    expect(find.text('Unavailable'), findsOneWidget);
+    expect(find.text('Turn on'), findsNothing);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(picked, isNull);
+
+    await show(true);
+    expect(find.byIcon(Icons.bolt_rounded), findsOneWidget);
+    await tester.tap(find.byTooltip('Fast mode'));
+    await tester.pumpAndSettle();
     expect(find.text('Uses more CalcAI allowance'), findsOneWidget);
-    await tester.tap(find.byType(Switch));
+    expect(picked, isNull);
+    await tester.tap(find.text('Turn on'));
+    await tester.pumpAndSettle();
     expect(picked, true);
-    for (final model in [
-      'gemini-3.8-flash',
-      'claude-sonnet-5',
-      'unknown-model',
-    ]) {
-      await show(model, true);
-      expect(find.text('Fast mode'), findsNothing);
-      expect(find.text('Uses more CalcAI allowance'), findsNothing);
-      expect(find.byType(Switch), findsNothing);
-    }
-    await show('claude-opus-5', true);
-    expect(find.text('Fast mode'), findsOneWidget);
-    expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNotNull);
   });
-  testWidgets('card fits a small phone at large text size', (tester) async {
+
+  testWidgets('the bolt fits on a small phone at large text size', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(320, 568);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -65,11 +67,10 @@ void main() {
           child: Scaffold(
             body: Padding(
               padding: const EdgeInsets.all(20),
-              child: FastModeCard(
-                model: 'claude-opus-5',
+              child: FastModeButton(
                 enabled: true,
                 available: true,
-                costLabel: 'High API cost · billed to your provider',
+                costLabel: 'High API cost',
                 onChanged: (_) {},
               ),
             ),
@@ -80,15 +81,14 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('an enabled Fast mode can still be turned off when unavailable', (
+  testWidgets('an enabled bolt turns off even when Fast mode is unavailable', (
     tester,
   ) async {
     bool? picked;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: FastModeCard(
-            model: 'gpt-6.1-sol',
+          body: FastModeButton(
             enabled: true,
             available: false,
             costLabel: 'Fast mode is temporarily unavailable',
@@ -97,8 +97,9 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.byTooltip('Fast mode on'));
     expect(picked, false);
+    expect(find.byType(AlertDialog), findsNothing);
   });
 
   testWidgets(

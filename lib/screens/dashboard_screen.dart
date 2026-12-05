@@ -133,7 +133,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   Future<void> _fetchHistory() async {
     final auth = context.read<AuthService>();
     if (auth.token != null && auth.primaryMac != null) {
-      await context.read<CloudService>().getHistory(
+      await context.read<CloudService>().refreshHistory(
         auth.token!,
         auth.primaryMac!,
         limit: 10,
@@ -175,8 +175,6 @@ class _DashboardScreenState extends State<DashboardScreen>
                       _buildSectionHeader('AI', Icons.auto_awesome_rounded),
                       const SizedBox(height: 12),
                       _buildModelSelector(),
-                      const SizedBox(height: 10),
-                      _buildFastMode(),
                       const SizedBox(height: 10),
                       _buildStyleDropdown(),
                       const SizedBox(height: 10),
@@ -275,181 +273,202 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   Widget _buildModelSelector() {
-    return Consumer<CloudService>(
-      builder: (context, cloud, _) {
+    return Consumer2<AuthService, CloudService>(
+      builder: (context, auth, cloud, _) {
         final provider = cloud.modelProvider(cloud.currentModel ?? '');
-        return GlassCard(
-          padding: const EdgeInsets.all(16),
-          onTap: () => _showModelPicker(cloud),
-          child: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceHighlight,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(
-                  Icons.auto_awesome_rounded,
-                  color: AppColors.textPrimary,
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+        final fast = _fastModeButton(auth, cloud);
+        return Row(
+          children: [
+            Expanded(
+              child: GlassCard(
+                padding: const EdgeInsets.all(16),
+                onTap: () => _showModelPicker(cloud),
+                child: Row(
                   children: [
-                    Text(
-                      'AI Model',
-                      style: GoogleFonts.inter(
-                        fontSize: 13,
-                        color: AppColors.textSecondary,
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: AppColors.surfaceHighlight,
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      cloud.modelUnavailable
-                          ? 'Choose an available AI model'
-                          : cloud.currentModel ?? 'Not set',
-                      style: GoogleFonts.inter(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
+                      child: const Icon(
+                        Icons.auto_awesome_rounded,
                         color: AppColors.textPrimary,
+                        size: 20,
                       ),
                     ),
-                    if (cloud.modelUnavailable) ...[
-                      const SizedBox(height: 4),
-                      const Text(
-                        InitialReleaseAi.unavailableMessage,
-                        style: TextStyle(color: AppColors.textSecondary),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'AI Model',
+                            style: GoogleFonts.inter(
+                              fontSize: 13,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            cloud.modelUnavailable
+                                ? 'Choose an available AI model'
+                                : cloud.currentModel ?? 'Not set',
+                            style: GoogleFonts.inter(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                          if (cloud.modelUnavailable) ...[
+                            const SizedBox(height: 4),
+                            const Text(
+                              InitialReleaseAi.unavailableMessage,
+                              style: TextStyle(color: AppColors.textSecondary),
+                            ),
+                          ],
+                          if (provider != null) ...[
+                            const SizedBox(height: 4),
+                            ProviderFundingLabel(
+                              cloud: cloud,
+                              provider: provider,
+                              currentModel: true,
+                              onRetry: _refreshAiSettings,
+                            ),
+                          ],
+                        ],
                       ),
-                    ],
-                    if (provider != null) ...[
-                      const SizedBox(height: 4),
-                      ProviderFundingLabel(
-                        cloud: cloud,
-                        provider: provider,
-                        currentModel: true,
-                        onRetry: _refreshAiSettings,
+                    ),
+                    if (_isLoadingModel)
+                      const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          valueColor: AlwaysStoppedAnimation(
+                            AppColors.textSecondary,
+                          ),
+                        ),
+                      )
+                    else
+                      const Icon(
+                        Icons.chevron_right_rounded,
+                        color: AppColors.textTertiary,
                       ),
-                    ],
                   ],
                 ),
               ),
-              if (_isLoadingModel)
-                const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    valueColor: AlwaysStoppedAnimation(AppColors.textSecondary),
-                  ),
-                )
-              else
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  color: AppColors.textTertiary,
-                ),
-            ],
-          ),
+            ),
+            if (fast != null) ...[const SizedBox(width: 10), fast],
+          ],
         );
       },
     );
   }
 
-  Widget _buildFastMode() => Consumer2<AuthService, CloudService>(
-    builder: (context, auth, cloud, _) {
-      if (cloud.modelUnavailable) return const SizedBox.shrink();
-      final model = cloud.currentModel ?? kDefaultModel;
-      final capability = cloud.fastModeCapability;
-      if (capability?.supported == false ||
-          cloud.modelFastModeProvider(model) == null) {
-        return const SizedBox.shrink();
-      }
-      final costLabel = cloud.modelSettingsLoading
-          ? 'Checking availability…'
-          : capability == null
-          ? 'Could not confirm Fast mode availability'
-          : capability.available
-          ? capability.funding == AiFunding.allowance
-                ? 'Uses more CalcAI allowance'
-                : 'High API cost · billed to your provider'
-          : switch (capability.reason) {
-              'platform_fast_unavailable' =>
-                'Unavailable with CalcAI allowance',
-              'provider_key_unavailable' =>
-                'Check your personal API key in Settings',
-              _ => 'Fast mode is temporarily unavailable',
-            };
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          FastModeCard(
-            model: model,
-            resolveProvider: cloud.modelFastModeProvider,
-            enabled: cloud.fastMode,
-            available: capability?.available == true,
-            costLabel: costLabel,
-            saving: _savingFastMode || cloud.modelSettingsLoading,
-            onChanged:
-                _isLoadingModel || auth.token == null || auth.primaryMac == null
-                ? null
-                : (value) async {
-                    setState(() => _savingFastMode = true);
-                    await cloud.setModel(
-                      auth.token!,
-                      auth.primaryMac!,
-                      model,
-                      cloud.responseStyle,
-                      fastMode: value,
-                      fastModeFunding: value
-                          ? capability?.funding?.apiValue
-                          : null,
-                    );
-                    if (!mounted || !context.mounted) return;
-                    setState(() => _savingFastMode = false);
-                    if (cloud.error != null) {
-                      ScaffoldMessenger.of(
-                        context,
-                      ).showSnackBar(SnackBar(content: Text(cloud.error!)));
-                    }
-                  },
-          ),
-          if (capability == null && !cloud.modelSettingsLoading)
-            Padding(
-              padding: const EdgeInsets.only(left: 49),
-              child: TextButton(
-                onPressed: _refreshAiSettings,
-                child: const Text('Retry'),
-              ),
+  Widget? _fastModeButton(AuthService auth, CloudService cloud) {
+    final model = cloud.currentModel ?? kDefaultModel;
+    final capability = cloud.fastModeCapability;
+    if (cloud.modelUnavailable ||
+        capability?.supported == false ||
+        cloud.modelFastModeProvider(model) == null) {
+      return null;
+    }
+    final available = capability?.available == true;
+    final costLabel = capability == null
+        ? 'Could not confirm Fast mode availability.'
+        : available
+        ? capability.funding == AiFunding.allowance
+              ? 'Fast mode uses more of your CalcAI allowance when you send a request.'
+              : 'Your API provider charges a higher rate for Fast mode requests.'
+        : switch (capability.reason) {
+            'platform_fast_unavailable' => 'Unavailable with CalcAI allowance.',
+            'provider_key_unavailable' =>
+              'Check your personal API key in Settings.',
+            _ => 'Fast mode is temporarily unavailable.',
+          };
+    final token = auth.token;
+    final mac = auth.primaryMac;
+    return FastModeButton(
+      enabled: cloud.fastMode,
+      available: available,
+      costLabel: costLabel,
+      saving: _savingFastMode || _isLoadingModel,
+      onRetry: capability == null ? _refreshAiSettings : null,
+      onChanged: token == null || mac == null || cloud.modelSettingsLoading
+          ? null
+          : (value) async {
+              if (!mounted ||
+                  _savingFastMode ||
+                  auth.token != token ||
+                  auth.primaryMac != mac ||
+                  (cloud.currentModel ?? kDefaultModel) != model) {
+                return;
+              }
+              setState(() => _savingFastMode = true);
+              try {
+                await cloud.setModel(
+                  token,
+                  mac,
+                  model,
+                  cloud.responseStyle,
+                  fastMode: value,
+                  fastModeFunding: value ? capability?.funding?.apiValue : null,
+                );
+                if (mounted && cloud.error != null) {
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(SnackBar(content: Text(cloud.error!)));
+                }
+              } finally {
+                if (mounted) setState(() => _savingFastMode = false);
+              }
+            },
+    );
+  }
+
+  static const _styles = [
+    ('answer', 'Answers only'),
+    ('small', 'Brief explanation'),
+    ('detailed', 'Detailed explanation'),
+  ];
+
+  static const _efforts = [
+    ('fast', 'Minimal'),
+    ('balanced', 'Balanced'),
+    ('thorough', 'Take your time'),
+  ];
+
+  Widget _thinkingIcon(String effort) {
+    return ExcludeSemantics(
+      child: effort == 'fast'
+          ? const Icon(
+              Icons.bolt_rounded,
+              size: 18,
+              color: AppColors.electricBlue,
+            )
+          : Text(
+              effort == 'thorough' ? '🧠🧠🧠' : '🧠🧠',
+              style: const TextStyle(fontSize: 14),
             ),
-        ],
-      );
-    },
-  );
+    );
+  }
 
-  /// Response-style presets, shared by the dropdown row and its picker sheet.
-  ///
-  /// No icons: a bolt, a page and a book said nothing the labels didn't, and
-  /// three unrelated glyphs in a row read as clutter.
-  static const List<(String, String, String)> _styles = [
-    ('answer', 'Answers only', 'Just the final answers'),
-    ('small', 'Brief explanation', 'Answers with short work'),
-    ('detailed', 'Detailed explanation', 'Full step-by-step work'),
-  ];
-
-  /// How long the AI may think before answering.
-  ///
-  /// Deliberately plain words. Each provider names this differently and several
-  /// models don't allow it to be changed at all, so the worker maps one level to
-  /// whatever that model actually supports — nothing here ever greys out.
-  static const List<(String, String, String)> _efforts = [
-    ('fast', 'Minimal', 'Less thinking before answering'),
-    ('balanced', 'Balanced', 'Thinks a little first'),
-    ('thorough', 'Take your time', 'Thinks hard, slower to answer'),
-  ];
+  LinearGradient? _styleGradient(String style) {
+    final colors = switch (style) {
+      'answer' => const [Color(0xFF173B35), Color(0xFF17262C)],
+      'small' => const [Color(0xFF203B63), Color(0xFF1B2638)],
+      'detailed' => const [Color(0xFF422A5C), Color(0xFF2C243B)],
+      _ => null,
+    };
+    if (colors == null) return null;
+    return LinearGradient(
+      colors: colors,
+      begin: Alignment.centerLeft,
+      end: Alignment.centerRight,
+    );
+  }
 
   /// "Response style" inline dropdown: a compact row that, on tap, animates
   /// open to reveal the presets right below it (chevron rotates, list expands).
@@ -552,7 +571,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   Widget _presetDropdown({
     required String label,
     required String selectedLabel,
-    required List<(String, String, String)> presets,
+    required List<(String, String)> presets,
     required String current,
     required bool expanded,
     required VoidCallback onToggle,
@@ -604,6 +623,9 @@ class _DashboardScreenState extends State<DashboardScreen>
                     if (showUsage) ...[
                       const SizedBox(width: 12),
                       ResponseStyleUsageDots(style: current),
+                      const SizedBox(width: 10),
+                    ] else ...[
+                      _thinkingIcon(current),
                       const SizedBox(width: 10),
                     ],
                     AnimatedRotation(
@@ -658,63 +680,65 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   /// A single option row inside either dropdown.
   Widget _option(
-    (String, String, String) s,
+    (String, String) preset,
     String current,
     ValueChanged<String> onSelect, {
     bool showUsage = false,
   }) {
-    final isSelected = s.$1 == current;
-    return Semantics(
-      selected: isSelected,
-      button: true,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => onSelect(s.$1),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 48),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        s.$2,
+    final (id, title) = preset;
+    final selected = id == current;
+    const radius = BorderRadius.all(Radius.circular(10));
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+      child: Semantics(
+        selected: selected,
+        button: true,
+        child: Material(
+          color: Colors.transparent,
+          child: Ink(
+            decoration: BoxDecoration(
+              gradient: showUsage ? _styleGradient(id) : null,
+              borderRadius: radius,
+            ),
+            child: InkWell(
+              borderRadius: radius,
+              onTap: () => onSelect(id),
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 48),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        title,
                         style: GoogleFonts.inter(
                           fontSize: 14,
-                          fontWeight: isSelected
+                          fontWeight: selected
                               ? FontWeight.w600
                               : FontWeight.w500,
                           color: AppColors.textPrimary,
                         ),
                       ),
-                      if (!showUsage)
-                        Text(
-                          s.$3,
-                          style: GoogleFonts.inter(
-                            fontSize: 12,
-                            color: AppColors.textTertiary,
-                          ),
-                        ),
-                    ],
-                  ),
+                    ),
+                    if (showUsage)
+                      ResponseStyleUsageDots(style: id)
+                    else
+                      _thinkingIcon(id),
+                    const SizedBox(width: 10),
+                    if (selected)
+                      const Icon(
+                        Icons.check_circle_rounded,
+                        color: AppColors.electricBlue,
+                        size: 20,
+                      )
+                    else
+                      const SizedBox(width: 20),
+                  ],
                 ),
-                if (showUsage) ...[
-                  const SizedBox(width: 12),
-                  ResponseStyleUsageDots(style: s.$1),
-                  const SizedBox(width: 12),
-                ],
-                if (isSelected)
-                  const Icon(
-                    Icons.check_circle_rounded,
-                    color: AppColors.electricBlue,
-                    size: 20,
-                  )
-                else if (showUsage)
-                  const SizedBox(width: 20),
-              ],
+              ),
             ),
           ),
         ),

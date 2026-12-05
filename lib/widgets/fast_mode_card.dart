@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../theme/app_colors.dart';
 
 String? fastModeProvider(String model) => switch (model) {
@@ -13,78 +12,78 @@ String? fastModeProvider(String model) => switch (model) {
   _ => null,
 };
 
-class FastModeCard extends StatelessWidget {
-  const FastModeCard({
+class FastModeButton extends StatelessWidget {
+  const FastModeButton({
     super.key,
-    required this.model,
     required this.enabled,
     required this.available,
     required this.costLabel,
     required this.onChanged,
+    this.onRetry,
     this.saving = false,
-    this.resolveProvider = fastModeProvider,
   });
-  final String model;
+
   final bool enabled, available, saving;
   final String costLabel;
   final ValueChanged<bool>? onChanged;
-  final String? Function(String) resolveProvider;
+  final VoidCallback? onRetry;
+
+  Future<void> _onPressed(BuildContext context) async {
+    final update = onChanged;
+    if (enabled) {
+      update?.call(false);
+      return;
+    }
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Fast mode'),
+        content: Text(costLabel),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(available ? 'Cancel' : 'Close'),
+          ),
+          if (available)
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Turn on'),
+            )
+          else if (onRetry != null)
+            TextButton(
+              onPressed: () {
+                Navigator.pop(context, false);
+                onRetry?.call();
+              },
+              child: const Text('Retry'),
+            ),
+        ],
+      ),
+    );
+    if (context.mounted && confirm == true) update?.call(true);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final provider = resolveProvider(model);
-    if (provider == null) return const SizedBox.shrink();
-    final active = enabled;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                Icons.bolt_rounded,
-                size: 23,
-                color: active ? AppColors.textPrimary : AppColors.textSecondary,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Fast mode',
-                  style: GoogleFonts.inter(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ),
-              if (saving)
-                const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              else
-                Switch.adaptive(
-                  value: active,
-                  activeThumbColor: AppColors.textPrimary,
-                  activeTrackColor: const Color(0xFF6D7180),
-                  onChanged: available || enabled ? onChanged : null,
-                ),
-            ],
-          ),
-          Padding(
-            padding: const EdgeInsets.only(left: 33),
-            child: Text(
-              costLabel,
-              style: GoogleFonts.inter(
-                fontSize: 11,
-                color: AppColors.textSecondary,
-              ),
-            ),
-          ),
-        ],
+    return IconButton.filledTonal(
+      tooltip: enabled ? 'Fast mode on' : 'Fast mode',
+      isSelected: enabled,
+      style: IconButton.styleFrom(
+        foregroundColor: enabled
+            ? AppColors.electricBlue
+            : AppColors.textPrimary,
+        backgroundColor: enabled
+            ? AppColors.electricBlue.withValues(alpha: 0.18)
+            : AppColors.surfaceHighlight,
+        minimumSize: const Size.square(44),
       ),
+      onPressed: saving || onChanged == null ? null : () => _onPressed(context),
+      icon: saving
+          ? const SizedBox.square(
+              dimension: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.bolt_rounded, size: 22),
     );
   }
 }

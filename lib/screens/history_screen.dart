@@ -90,7 +90,7 @@ class _HistoryScreenState extends State<HistoryScreen>
     final auth = context.read<AuthService>();
     final cloud = context.read<CloudService>();
     if (auth.token != null && auth.primaryMac != null) {
-      await cloud.getHistory(auth.token!, auth.primaryMac!, limit: 200);
+      await cloud.refreshHistory(auth.token!, auth.primaryMac!, limit: 200);
     }
   }
 
@@ -343,7 +343,9 @@ class _HistoryScreenState extends State<HistoryScreen>
             Expanded(
               child: Consumer<CloudService>(
                 builder: (context, cloud, _) {
-                  if (cloud.isHistoryLoading && cloud.history.isEmpty) {
+                  if (cloud.isHistoryLoading &&
+                      !cloud.historyLoaded &&
+                      cloud.history.isEmpty) {
                     return const Center(
                       child: CircularProgressIndicator(
                         valueColor: AlwaysStoppedAnimation(

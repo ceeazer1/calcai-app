@@ -312,9 +312,8 @@ Future<void> main() async {
               expect(find.text('gpt-5.6-luna'), findsOneWidget);
               expect(find.textContaining('Could not confirm'), findsNothing);
               expect(find.text('Using CalcAI allowance'), findsOneWidget);
-              expect(find.text('Uses more CalcAI allowance'), findsOneWidget);
-              final fast = tester.widget<FastModeCard>(
-                find.byType(FastModeCard),
+              final fast = tester.widget<FastModeButton>(
+                find.byType(FastModeButton),
               );
               expect(fast.enabled, isFalse);
               expect(fast.available, isTrue);
