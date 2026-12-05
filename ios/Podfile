@@ -1,5 +1,6 @@
-# Uncomment this line to define a global platform for your project
-# platform :ios, '13.0'
+# Match Runner's existing minimum; never lower a plugin's higher requirement.
+ios_minimum = '15.0'
+platform :ios, ios_minimum
 
 # CocoaPods analytics sends network stats synchronously affecting flutter build latency.
 ENV['COCOAPODS_DISABLE_STATS'] = 'true'
@@ -39,5 +40,12 @@ end
 post_install do |installer|
   installer.pods_project.targets.each do |target|
     flutter_additional_ios_build_settings(target)
+    target.build_configurations.each do |config|
+      deployment_target = config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']
+      if deployment_target && Gem::Version.correct?(deployment_target) &&
+          Gem::Version.new(deployment_target) < Gem::Version.new(ios_minimum)
+        config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = ios_minimum
+      end
+    end
   end
 end

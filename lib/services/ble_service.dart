@@ -840,6 +840,13 @@ class BleService extends ChangeNotifier {
       // request the list safely from [proveOwnership]; newly claimed devices
       // refresh it after provisioning.
       _setConnectionState(DeviceConnectionState.ready);
+    } on PairingV2Exception catch (e) {
+      if (!current()) return;
+      // The encrypted CCCD can open Apple's first pairing prompt. A failed
+      // subscription must not mark setup ready or open another prompt through
+      // capabilities. Keep the UI busy until the native disconnect completes.
+      _error = e.message;
+      await disconnect();
     } catch (e) {
       if (!current()) return;
       _setError('Connection failed: ${_friendlyError(e)}');
@@ -923,6 +930,11 @@ class BleService extends ChangeNotifier {
       });
     } catch (e) {
       logDebug('CalcAI BLE: Could not subscribe to status: $e');
+      throw const PairingV2Exception(
+        'Bluetooth pairing didn’t finish. Leave Bluetooth open on your calculator, '
+        'tap Scan, and choose Pair if your phone asks.',
+        restartRequired: true,
+      );
     }
   }
 
